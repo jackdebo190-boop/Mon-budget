@@ -57,6 +57,12 @@ li span{display:block;color:var(--mute);font-size:13px}
 .note{text-align:center;color:var(--mute);font-size:13px;margin-top:20px}
 .chart{width:100%;height:auto;display:block}.chart .z{stroke:var(--line);stroke-dasharray:3 3}.chart .l{fill:none;stroke:var(--bar);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}.chart .a{fill:var(--bar);opacity:.12}.axis{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:6px}.acts{display:flex;gap:4px;align-items:center}.pay{height:44px;padding:0 12px;border:1px solid var(--pos);border-radius:10px;background:transparent;color:var(--pos);font:800 14px Manrope,system-ui,sans-serif;cursor:pointer}
 textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:400 14px Manrope,system-ui,sans-serif;margin-bottom:10px;resize:vertical}
+.curbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 12px}
+.xrw{display:flex;align-items:center;gap:4px;margin:0;font-size:12px;color:var(--mute)}
+.xrw input{width:60px;padding:3px 6px;margin:0;border-radius:8px;font-size:12px}
+.pills{display:flex;gap:4px}
+.pills button{border:1px solid var(--line);background:var(--card);color:var(--mute);border-radius:999px;padding:4px 11px;min-height:30px;font:700 11px Manrope,system-ui,sans-serif;cursor:pointer}
+.pills button[aria-pressed="true"]{background:var(--pos);border-color:var(--pos);color:var(--onpos)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
 </style>
 </head>
@@ -68,6 +74,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 <button class="nav" id="next" aria-label="Mois suivant">›</button>
 </header>
 
+<div class="curbar">
+<label class="xrw" for="xr">1 MAD =<input id="xr" type="number" inputmode="decimal" min="1" step="any" aria-label="Taux : FCFA pour 1 MAD">FCFA</label>
+<span class="pills" role="group" aria-label="Devise affichée"><button type="button" id="cMAD" aria-pressed="true">MAD</button><button type="button" id="cXOF" aria-pressed="false">FCFA</button></span>
+</div>
 <section class="grid" style="margin-bottom:12px"><div class="card"><p class="lbl">Total disponible</p><p class="num" id="avail"></p></div><div class="card"><p class="lbl">Solde en banque</p><p class="num" id="bankTop"></p></div></section>
 
 <section class="card hero">
@@ -88,13 +98,13 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 </section>
 
 <section class="card">
-<label for="goal">Objectif d’épargne du mois (MAD)</label>
+<label for="goal">Objectif d’épargne du mois (<span class="cu">MAD</span>)</label>
 <input id="goal" type="number" inputmode="decimal" min="0" placeholder="0" style="margin:0">
 </section>
 
 <section class="card">
 <h2>Ma consommation par jour</h2>
-<div class="row"><div><label for="lo">De (MAD)</label><input id="lo" type="number" inputmode="decimal" min="1" style="margin:0"></div><div><label for="hi">À (MAD)</label><input id="hi" type="number" inputmode="decimal" min="1" style="margin:0"></div></div>
+<div class="row"><div><label for="lo">De (<span class="cu">MAD</span>)</label><input id="lo" type="number" inputmode="decimal" min="1" style="margin:0"></div><div><label for="hi">À (<span class="cu">MAD</span>)</label><input id="hi" type="number" inputmode="decimal" min="1" style="margin:0"></div></div>
 </section>
 
 <section class="card">
@@ -129,9 +139,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 <button type="button" id="tCr" aria-pressed="false">Crédit à payer</button>
 </div>
 <div class="row">
-<div><label for="amount">Montant (MAD)</label><input id="amount" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div>
+<div><label for="amount">Montant</label><input id="amount" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div>
 <div><label for="date" id="dateLbl">Date</label><input id="date" type="date"></div>
 </div>
+<label for="ecur">Devise du montant</label>
+<select id="ecur"><option value="MAD">MAD (dirham)</option><option value="XOF">FCFA (franc CFA)</option></select>
 <label for="cat">Catégorie</label>
 <select id="cat"></select>
 <div id="acctBox"><label for="acct">Compte</label>
@@ -184,7 +196,26 @@ async function flush(){
 function $(id){return document.getElementById(id);}
 function pad(n){return String(n).padStart(2,"0");}
 function ymd(d){return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());}
-function fmt(n){return Math.round(n).toLocaleString("fr-FR")+" MAD";}
+var XR_DEF=61;
+function K(){return state.disp==="XOF"?(+state.xr>0?+state.xr:XR_DEF):1;}
+function CU(){return state.disp==="XOF"?"FCFA":"MAD";}
+function fmt(n){return Math.round(n*K()).toLocaleString("fr-FR")+" "+CU();}
+function toD(m){return Math.round(m*K()*100)/100;}
+function toM(d){return d/K();}
+function refreshCur(skipXr){
+  document.querySelectorAll(".cu").forEach(function(s){s.textContent=CU();});
+  $("goal").value=state.goal>0?toD(state.goal):"";
+  $("lo").value=toD(state.lo||40);$("hi").value=toD(state.hi||60);
+  if(!skipXr)$("xr").value=+state.xr||XR_DEF;
+  buildAcc();render();
+}
+function initCur(){
+  var c=state.disp==="XOF"?"XOF":"MAD";
+  $("cMAD").setAttribute("aria-pressed",c==="MAD");$("cXOF").setAttribute("aria-pressed",c==="XOF");
+  $("ecur").value=c;
+  refreshCur();
+}
+function setDisp(c){state.disp=c;save();initCur();}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
 var now=new Date();
 var cur=new Date(now.getFullYear(),now.getMonth(),1);
@@ -285,7 +316,7 @@ function renderHold(sum){
   var a=Math.floor(sum/hi),b=Math.floor(sum/lo);
   $("hold").textContent=sum>0?(a===b?a+" jours":a+" à "+b+" jours"):"0 jour";
   var dl=new Date(now.getFullYear(),now.getMonth()+1,0).getDate()-now.getDate()+1,need=dl*hi;
-  $("holdNote").textContent=lo+"–"+hi+" MAD/jour : "+(sum>=need?"tu tiens jusqu’à la fin du mois.":"il manque "+fmt(need-sum)+" pour finir le mois.");
+  $("holdNote").textContent=Math.round(lo*K())+"–"+Math.round(hi*K())+" "+CU()+"/jour : "+(sum>=need?"tu tiens jusqu’à la fin du mois.":"il manque "+fmt(need-sum)+" pour finir le mois.");
 }
 var CASH="Rentrée d’espèces";
 var BANK="Solde en banque";
@@ -299,7 +330,7 @@ function adj(e,s){
   }else parts=e.parts||[{a:e.acct,v:e.amount}];
   parts.forEach(function(p){
     state.acc[p.a]=Math.round(((+state.acc[p.a]||0)+(e.type==="in"?1:-1)*s*p.v)*100)/100;
-    var el=$("acc"+ACC.indexOf(p.a));if(el)el.value=state.acc[p.a];
+    var el=$("acc"+ACC.indexOf(p.a));if(el)el.value=toD(state.acc[p.a]);
   });
   
   
@@ -336,8 +367,8 @@ function buildAcc(){
     return '<div class="cat"><div><span>'+a+'</span><span id="accp'+i+'"></span></div><input id="acc'+i+'" type="number" inputmode="decimal" placeholder="0" aria-label="Solde '+a+'" style="margin:0 0 8px"><div class="track"><i id="accb'+i+'"></i></div></div>';
   }).join("");
   ACC.forEach(function(a,i){
-    var el=$("acc"+i);if(state.acc[a])el.value=state.acc[a];
-    el.oninput=function(){state.acc[a]=+this.value||0;save();renderAcc();};
+    var el=$("acc"+i);if(state.acc[a])el.value=toD(state.acc[a]);
+    el.oninput=function(){state.acc[a]=Math.round(toM(+this.value||0)*100)/100;save();renderAcc();};
   });
   renderAcc();
 }
@@ -364,7 +395,7 @@ $("next").onclick=function(){cur=new Date(cur.getFullYear(),cur.getMonth()+1,1);
 $("tOut").onclick=function(){setType("out");};
 $("tIn").onclick=function(){setType("in");};
 $("tCr").onclick=function(){setType("credit");};
-$("goal").oninput=function(){state.goal=Math.max(0,+this.value||0);save();render();};
+$("goal").oninput=function(){state.goal=Math.max(0,toM(+this.value||0));save();render();};
 $("list").onclick=function(ev){
   var b=ev.target.closest(".del");if(!b)return;
   var id=+b.dataset.id;
@@ -391,6 +422,7 @@ $("dues").onclick=function(ev){
 $("form").onsubmit=function(ev){
   ev.preventDefault();
   var amount=parseFloat($("amount").value);
+  if($("ecur").value==="XOF"&&amount>0)amount=Math.round(amount/(+state.xr||XR_DEF)*100)/100;
   var date=$("date").value||ymd(new Date());
   if(!(amount>0)){$("err").textContent="Entre un montant supérieur à 0.";return;}
   $("err").textContent="";
@@ -417,19 +449,14 @@ state.entries.slice().forEach(function(e){
 save();
 state.acc=state.acc||{};
 if(state.acc["Compte courant"]!=null){state.acc["Solde en banque"]=(+state.acc["Solde en banque"]||0)+(+state.acc["Compte courant"]||0);delete state.acc["Compte courant"];save();}
-function setRate(k){return function(){state[k]=+this.value>0?+this.value:(k==="lo"?40:60);save();renderAcc();};}
+function setRate(k){return function(){state[k]=+this.value>0?Math.round(toM(+this.value)*100)/100:(k==="lo"?40:60);save();renderAcc();};}
 state.entries.forEach(function(e){if(e.type==="in"&&e.cat===CASH&&!e.acct)e.acct="Espèces";});
 $("lo").value=state.lo||40;$("hi").value=state.hi||60;
 $("lo").oninput=setRate("lo");$("hi").oninput=setRate("hi");
 buildAcc();
 $("date").value=ymd(now);
 if(state.goal>0)$("goal").value=state.goal;
-function applyState(){
-  state.acc=state.acc||{};
-  $("goal").value=state.goal>0?state.goal:"";
-  $("lo").value=state.lo||40;$("hi").value=state.hi||60;
-  buildAcc();render();
-}
+function applyState(){state.acc=state.acc||{};initCur();}
 (async function(){
   var db=null,id=null;
   try{db=await claude.use("db");var u=await claude.use("user");id=u?await u.id():null;}catch(e){}
@@ -460,6 +487,10 @@ $("bkIn").onclick=function(){
   try{var d=JSON.parse($("bk").value);if(!d||!Array.isArray(d.entries))throw 0;state=d;state.acc=state.acc||{};save();applyState();$("bkMsg").textContent="Données restaurées.";}
   catch(e){$("bkMsg").textContent="Texte de sauvegarde invalide.";}
 };
+$("cMAD").onclick=function(){setDisp("MAD");};
+$("cXOF").onclick=function(){setDisp("XOF");};
+$("xr").oninput=function(){if(+this.value>0){state.xr=+this.value;save();refreshCur(true);}};
+initCur();
 booted=true;
 setType("out");
 render();
