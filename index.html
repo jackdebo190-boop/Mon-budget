@@ -491,6 +491,11 @@ $("cMAD").onclick=function(){setDisp("MAD");};
 $("cXOF").onclick=function(){setDisp("XOF");};
 $("xr").oninput=function(){if(+this.value>0){state.xr=+this.value;save();refreshCur(true);}};
 initCur();
+if("serviceWorker" in navigator&&location.protocol==="https:"){
+  navigator.serviceWorker.register("sw.js").then(function(){return navigator.serviceWorker.ready;}).then(function(reg){
+    if(reg.active)reg.active.postMessage({type:"cache",url:location.href});
+  }).catch(function(){});
+}
 booted=true;
 setType("out");
 render();
