@@ -39,7 +39,7 @@ h2{margin:0 0 12px;font-size:16px;font-weight:800}
 .cat div{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
 .cat .track{height:8px}
 .empty{margin:0;color:var(--mute);font-size:14px}
-.seg{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:6px;background:var(--bg);padding:4px;border-radius:12px;margin-bottom:12px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--bg);padding:4px;border-radius:12px;margin-bottom:12px}
 .seg button{border:0;border-radius:9px;padding:11px 4px;font:600 14px Manrope,system-ui,sans-serif;background:transparent;color:var(--mute);cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
 label{display:block;font-size:14px;color:var(--mute);margin:0 0 4px}
@@ -78,7 +78,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 <label class="xrw" for="xr">1 MAD =<input id="xr" type="number" inputmode="decimal" min="1" step="any" aria-label="Taux : FCFA pour 1 MAD">FCFA</label>
 <span class="pills" role="group" aria-label="Devise affichée"><button type="button" id="cMAD" aria-pressed="true">MAD</button><button type="button" id="cXOF" aria-pressed="false">FCFA</button></span>
 </div>
-<section class="grid" style="margin-bottom:12px"><div class="card"><p class="lbl">Total disponible</p><p class="num" id="avail"></p></div><div class="card"><p class="lbl">Solde en banque</p><p class="num" id="bankTop"></p></div></section>
+<section class="grid" style="margin-bottom:12px"><div class="card"><p class="lbl">Espèces</p><p class="num" id="avail"></p></div><div class="card"><p class="lbl">Solde en banque</p><p class="num" id="bankTop"></p></div></section>
 
 <section class="card hero">
 <p class="lbl" id="balLbl"></p>
@@ -137,6 +137,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 <button type="button" id="tOut" aria-pressed="true">Dépense</button>
 <button type="button" id="tIn" aria-pressed="false">Revenu</button>
 <button type="button" id="tCr" aria-pressed="false">Crédit à payer</button>
+<button type="button" id="tXf" aria-pressed="false">Transfert</button>
 </div>
 <div class="row">
 <div><label for="amount">Montant</label><input id="amount" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div>
@@ -144,10 +145,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 </div>
 <label for="ecur">Devise du montant</label>
 <select id="ecur"><option value="MAD">MAD (dirham)</option><option value="XOF">FCFA (franc CFA)</option></select>
-<label for="cat">Catégorie</label>
+<label for="cat" id="catLbl">Catégorie</label>
 <select id="cat"></select>
-<div id="acctBox"><label for="acct">Compte</label>
-<select id="acct"><option>Solde en banque</option><option>Espèces</option></select></div>
+<div id="acctBox"><label for="acct" id="acctLbl">Compte</label>
+<select id="acct"><option>Solde en banque</option><option>Espèces</option><option>Épargne</option><option>Autre</option></select></div>
+<div id="xferBox" style="display:none"><label for="xfrom">De</label><select id="xfrom"></select><label for="xto">Vers</label><select id="xto"></select></div>
 <label for="label">Note (facultatif)</label>
 <input id="label" type="text" maxlength="60" placeholder="Ex. courses du samedi">
 <button class="go" type="submit">Ajouter</button>
@@ -227,7 +229,12 @@ function setType(t){
   $("tIn").setAttribute("aria-pressed",t==="in");
   $("tCr").setAttribute("aria-pressed",t==="credit");
   $("dateLbl").textContent=t==="credit"?"Échéance":"Date";
-  $("acctBox").style.display=t==="credit"?"none":"";
+  var xf=t==="transfer";
+  $("tXf").setAttribute("aria-pressed",xf);
+  $("acctBox").style.display=xf?"none":"";
+  $("xferBox").style.display=xf?"":"none";
+  $("cat").style.display=xf?"none":"";$("catLbl").style.display=xf?"none":"";
+  $("acctLbl").textContent=t==="out"?"Payé avec":t==="in"?"Reçu sur":"Crédit reçu sur";
   $("cat").innerHTML=(t==="out"?OUT:t==="in"?IN:CR).map(function(c){return "<option>"+c+"</option>";}).join("");
 }
 
@@ -238,11 +245,12 @@ function render(){
     .sort(function(a,b){return b.date.localeCompare(a.date)||b.id-a.id;});
   var dueList=list.filter(function(e){return e.type==="credit"&&!e.paid;});
   list=list.filter(function(e){return e.type!=="credit";});
+  var shown=list;list=list.filter(function(e){return e.type!=="transfer";});
   var due=0;dueList.forEach(function(e){due+=outst(e);});
-  var inc=0,out=due,byCat={};
-  if(due)byCat["Crédits à payer"]=due;
+  var inc=0,out=0,byCat={};
+  
   list.forEach(function(e){
-    if(e.type==="in")inc+=e.amount;
+    if(e.type==="in"){if(!e.credit)inc+=e.amount;}
     else{out+=e.amount;byCat[e.cat]=(byCat[e.cat]||0)+e.amount;}
   });
   var bal=inc-out,goal=+state.goal||0;
@@ -272,22 +280,22 @@ function render(){
 
   var cats=Object.keys(byCat).sort(function(a,b){return byCat[b]-byCat[a];});
   $("dueTotal").textContent=dueList.length?fmt(due):"Aucun";
-  $("dueAfter").textContent=dueList.length?"Déjà compté dans tes dépenses jusqu’au paiement.":"";
+  $("dueAfter").textContent=dueList.length?"Pas compté dans tes dépenses avant le paiement.":"";
   $("dues").innerHTML=dueList.length?dueList.map(function(e){
     var dt=new Date(e.date+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short"});
     return '<li><div><b>'+esc(e.label||e.cat)+'</b><span>'+esc(e.cat)+', échéance '+dt+(e.paidAmt?', déjà remboursé '+fmt(e.paidAmt):'')+'</span></div><div class="amt">'+fmt(outst(e))+'</div><div class="acts"><button class="pay" data-id="'+e.id+'">Payé</button><button class="del'+(pending===e.id?" ask":"")+'" data-id="'+e.id+'" aria-label="Supprimer">'+(pending===e.id?"Confirmer":"×")+'</button></div></li>';
   }).join(""):'<li><p class="empty">Aucun crédit à payer ce mois-ci.</p></li>';
-  drawChart(list.concat(dueList),isNow);
+  drawChart(list.filter(function(e){return !e.credit;}),isNow);
   $("cats").innerHTML=cats.length?cats.map(function(c){
     var w=Math.round(byCat[c]/out*100);
     return '<div class="cat"><div><span>'+esc(c)+'</span><span>'+fmt(byCat[c])+' ('+w+' %)</span></div><div class="track"><i style="width:'+w+'%"></i></div></div>';
   }).join(""):'<p class="empty">Aucune dépense pour ce mois.</p>';
 
-  $("list").innerHTML=list.length?list.map(function(e){
+  $("list").innerHTML=shown.length?shown.map(function(e){
     var d=new Date(e.date+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short"});
-    var neg=e.type==="out";
-    return '<li><div><b>'+esc(e.label||e.cat)+'</b><span>'+esc(e.cat)+', '+d+'</span></div>'
-      +'<div class="amt '+(neg?"neg":"pos")+'">'+(neg?"−":"+")+fmt(e.amount)+'</div>'
+    var neg=e.type==="out",xf=e.type==="transfer";
+    return '<li><div><b>'+esc(e.label||e.cat)+'</b><span>'+esc(xf?e.from+' → '+e.to:e.cat)+', '+d+'</span></div>'
+      +'<div class="amt '+(xf?"":neg?"neg":"pos")+'">'+(xf?"":neg?"−":"+")+fmt(e.amount)+'</div>'
       +'<button class="del'+(pending===e.id?" ask":"")+'" data-id="'+e.id+'" aria-label="Supprimer">'+(pending===e.id?"Confirmer":"×")+'</button></li>';
   }).join(""):'<li><p class="empty">Rien à afficher pour l’instant.</p></li>';
 }
@@ -311,37 +319,46 @@ function drawChart(list,isNow){
 }
 var ACC=["Solde en banque","Épargne","Espèces","Autre"];
 function renderHold(sum){
+  var dueM0=0,end0=ymd(new Date(now.getFullYear(),now.getMonth()+1,0));
+  openCredits().forEach(function(c){if(c.date<=end0)dueM0+=outst(c);});
+  sum=Math.max(0,+state.acc["Espèces"]||0);
   var lo=+state.lo||40,hi=+state.hi||60;
   if(lo>hi){var t=lo;lo=hi;hi=t;}
   var a=Math.floor(sum/hi),b=Math.floor(sum/lo);
   $("hold").textContent=sum>0?(a===b?a+" jours":a+" à "+b+" jours"):"0 jour";
   var dl=new Date(now.getFullYear(),now.getMonth()+1,0).getDate()-now.getDate()+1,need=dl*hi;
-  $("holdNote").textContent=Math.round(lo*K())+"–"+Math.round(hi*K())+" "+CU()+"/jour : "+(sum>=need?"tu tiens jusqu’à la fin du mois.":"il manque "+fmt(need-sum)+" pour finir le mois.");
+  $("holdNote").textContent=Math.round(lo*K())+"–"+Math.round(hi*K())+" "+CU()+"/jour : "+(sum>=need?"tu tiens jusqu’à la fin du mois.":"il manque "+fmt(need-sum)+" pour finir le mois.")+(dueM0>0?" Pense à payer "+fmt(dueM0)+" de crédits.":"");
 }
 var CASH="Rentrée d’espèces";
 var BANK="Solde en banque";
 function adj(e,s){
-  if(!e||!e.acct||(e.type!=="in"&&e.type!=="out"))return;
-  var parts;
-  if(s>0){
-    var cash=Math.max(0,+state.acc["Espèces"]||0);
-    parts=(e.type==="out"&&e.acct==="Espèces"&&e.amount>cash)?[{a:"Espèces",v:cash},{a:BANK,v:Math.round((e.amount-cash)*100)/100}]:[{a:e.acct,v:e.amount}];
-    e.parts=parts;
-  }else parts=e.parts||[{a:e.acct,v:e.amount}];
+  if(!e)return;
+  if((e.type==="in"||e.type==="out")&&!e.acct)return;
+  var parts,sg;
+  if(e.type==="transfer"){parts=[{a:e.from,d:-e.amount},{a:e.to,d:e.amount}];}
+  else if(e.type==="in"||e.type==="out"){
+    sg=e.type==="in"?1:-1;
+    var src0;
+    if(s>0){
+      var cash=Math.max(0,+state.acc["Espèces"]||0);
+      src0=(e.type==="out"&&e.acct==="Espèces"&&e.amount>cash)?[{a:"Espèces",v:cash},{a:BANK,v:Math.round((e.amount-cash)*100)/100}]:[{a:e.acct,v:e.amount}];
+      e.parts=src0;
+    }else src0=e.parts||[{a:e.acct,v:e.amount}];
+    parts=src0.map(function(p){return {a:p.a,d:sg*p.v};});
+  }else return;
   parts.forEach(function(p){
-    state.acc[p.a]=Math.round(((+state.acc[p.a]||0)+(e.type==="in"?1:-1)*s*p.v)*100)/100;
+    if(!p.a)return;
+    state.acc[p.a]=Math.round(((+state.acc[p.a]||0)+s*p.d)*100)/100;
     var el=$("acc"+ACC.indexOf(p.a));if(el)el.value=toD(state.acc[p.a]);
   });
-  
-  
   save();renderAcc();
 }
 function renderDaily(){
-  var tot=0;ACC.forEach(function(a){tot+=+state.acc[a]||0;});
+  var tot=Math.max(0,+state.acc["Espèces"]||0);
   var lastD=new Date(now.getFullYear(),now.getMonth()+1,0),dl=lastD.getDate()-now.getDate()+1,end=ymd(lastD),dueM=0;
   openCredits().forEach(function(c){if(c.date<=end)dueM+=outst(c);});
-  $("daily").textContent=fmt(Math.max(0,tot-dueM)/dl);
-  $("dailyNote").textContent=dueM>0?"d’ici la fin du mois, après "+fmt(dueM)+" de crédits":"d’ici la fin du mois";
+  $("daily").textContent=fmt(tot/dl);
+  $("dailyNote").textContent=dueM>0?"d’ici la fin du mois. Pense à payer "+fmt(dueM)+" de crédits.":"d’ici la fin du mois, avec tes espèces";
 }
 function adjCash(n){
   state.acc["Espèces"]=(+state.acc["Espèces"]||0)+n;
@@ -357,7 +374,7 @@ function renderAcc(){
     $("accp"+i).textContent=w+" %";$("accb"+i).style.width=w+"%";
   });
   $("accTotal").textContent="Total : "+fmt(sum);
-  $("avail").textContent=fmt(sum);
+  $("avail").textContent=fmt(+state.acc["Espèces"]||0);
   $("bankTop").textContent=fmt(+state.acc[BANK]||0);
   renderHold(sum);
   renderDaily();
@@ -426,10 +443,11 @@ $("form").onsubmit=function(ev){
   var date=$("date").value||ymd(new Date());
   if(!(amount>0)){$("err").textContent="Entre un montant supérieur à 0.";return;}
   $("err").textContent="";
+  if(type==="transfer"&&$("xfrom").value===$("xto").value){$("err").textContent="Choisis deux soldes différents.";return;}
   var cat0=$("cat").value,lab0=$("label").value.trim(),ent={id:Date.now(),date:date,type:type,cat:cat0,label:lab0,amount:amount};
   state.entries.push(ent);
-  if(type!=="credit"){ent.acct=cat0===CASH?"Espèces":$("acct").value;adj(ent,1);if(ent.parts&&ent.parts.length>1)$("err").textContent=fmt(ent.parts[1].v)+" pris sur ton solde en banque (espèces insuffisantes).";}
-  if(type==="credit"){var lk={id:ent.id+1,date:date,type:"in",cat:"Crédit reçu",label:lab0||cat0,amount:amount,credit:ent.id,acct:BANK};state.entries.push(lk);ent.inId=lk.id;adj(lk,1);}
+  if(type==="transfer"){ent.cat="Transfert";ent.from=$("xfrom").value;ent.to=$("xto").value;adj(ent,1);}else if(type!=="credit"){ent.acct=cat0===CASH?"Espèces":$("acct").value;adj(ent,1);if(ent.parts&&ent.parts.length>1)$("err").textContent=fmt(ent.parts[1].v)+" pris sur ton solde en banque (espèces insuffisantes).";}
+  if(type==="credit"){var lk={id:ent.id+1,date:date,type:"in",cat:"Crédit reçu",label:lab0||cat0,amount:amount,credit:ent.id,acct:$("acct").value};state.entries.push(lk);ent.inId=lk.id;adj(lk,1);}
   if(type==="out"&&cat0==="Remboursement crédit"){
     ent.pays=applyRepay(amount);
     var got=ent.pays.reduce(function(s,p){return s+p.amt;},0);
@@ -496,6 +514,9 @@ if("serviceWorker" in navigator&&location.protocol==="https:"){
     if(reg.active)reg.active.postMessage({type:"cache",url:location.href});
   }).catch(function(){});
 }
+$("tXf").onclick=function(){setType("transfer");};
+var opts=ACC.map(function(a){return "<option>"+a+"</option>";}).join("");
+$("xfrom").innerHTML=opts;$("xto").innerHTML=opts;$("xfrom").value=BANK;$("xto").value="Espèces";
 booted=true;
 setType("out");
 render();
